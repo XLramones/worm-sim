@@ -29,6 +29,7 @@ const ICONS = {
 	keyboard: '<rect x="2.8" y="6" width="18.4" height="12" rx="2.6"/><path d="M6.4 9.6h.01M9.6 9.6h.01M12.8 9.6h.01M16 9.6h.01M6.4 12.4h.01M9.6 12.4h.01M12.8 12.4h.01M17.6 12.4h.01M8.6 15.2h6.8"/>',
 	info: '<circle cx="12" cy="12" r="8.6"/><path d="M12 11.2v5"/><circle class="f" cx="12" cy="8" r="1.1"/>',
 	out: '<path d="M7.4 16.6l9-9M9 7.2h7.6v7.6"/>',
+	pencil: '<path d="M4.8 19.2l.9-4L15.8 5.1a2 2 0 0 1 2.8 0l.3.3a2 2 0 0 1 0 2.8L8.8 18.3z"/><path d="M13.9 7l3.1 3.1"/>',
 	heal: '<rect x="2.6" y="8" width="18.8" height="8" rx="4" transform="rotate(-45 12 12)"/><path d="M10.6 12h.01M13.4 12h.01M12 10.6h.01M12 13.4h.01"/>',
 	drop: '<path d="M12 3.6c3 3.5 5.6 6.6 5.6 10.1a5.6 5.6 0 1 1-11.2 0C6.4 10.2 9 7.1 12 3.6z"/><path d="M9.2 14.2c.2 1.5 1.1 2.4 2.5 2.7"/>',
 	touch: '<circle class="f" cx="12" cy="12" r="2.6"/><path d="M8.1 15.9a5.5 5.5 0 1 1 7.8 0M5.4 18.6a9.3 9.3 0 1 1 13.2 0"/>',

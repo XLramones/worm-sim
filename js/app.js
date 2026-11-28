@@ -262,7 +262,8 @@ $('moreButton').addEventListener('click', () =>
 		...(matchMedia('(any-pointer: fine)').matches ? [{ icon: 'keyboard', label: 'Keyboard Shortcuts', key: '?', action: () => sheets.open('keys') }] : []),
 		{ separator: true },
 		{ icon: 'info', label: 'How It Works', action: () => sheets.open('about') },
-		{ icon: 'out', label: 'View Source', href: 'https://github.com/Fantop/worm-sim' },
+		{ icon: 'pencil', label: 'Pencil Theatre', action: () => (location.href = './') },
+		{ icon: 'out', label: 'View Source', href: 'https://github.com/XLramones/worm-sim/tree/elegans' },
 	]),
 );
 $('inspectorButton').addEventListener('click', () => inspector.toggle());
