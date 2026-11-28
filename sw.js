@@ -1,6 +1,6 @@
 // Works offline. Always asks the network first, so an update is never stale.
 
-const CACHE = 'elegans-3';
+const CACHE = 'elegans-4';
 
 const FILES = [
 	'./',

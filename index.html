@@ -7,6 +7,10 @@
     <title>Elegans</title>
     <meta name="description" content="A theatre for three hundred neurons: the nervous system of C. elegans, running, drawn in pencil.">
     <meta name="theme-color" content="#ece8df">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Elegans">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="icon" href="./icons/sketch-64.png" type="image/png">
     <link rel="apple-touch-icon" href="./icons/sketch-180.png">
@@ -26,6 +30,7 @@
         aria-label="A pencil drawing of a theatre. The facade is the worm’s head; three hundred figures on it are its neurons, raising their arms when they fire faster than usual. The worm crawls on a red stage below."></canvas>
     <div id="controls" aria-label="Controls"></div>
     <div id="announce" class="visually-hidden" aria-live="polite"></div>
+    <div id="safe" aria-hidden="true"></div>
     <noscript>
         <p class="notice">Elegans needs JavaScript.</p>
     </noscript>

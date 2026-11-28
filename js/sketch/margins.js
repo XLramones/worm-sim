@@ -74,14 +74,17 @@ export class Margins {
 
 	drawControls(ctx, S) {
 		const { L } = this;
-		const size = clamp(L.ruleTop * 0.095, 6.5, 10);
-		const y = L.ruleTop - clamp(L.ruleTop * 0.27, 15, 28) * 1.25 - 6;
-		const gap = size * 2.2;
+		const { touch } = L;
+		const big = clamp(L.ruleTop * 0.27, 15, 28);
+		const y = L.ruleTop - big * 1.25 - 6;
+		// On a touch screen there are fewer, larger words: speed is one word you
+		// tap through, and clearing food is only offered once there is some.
 		const items = [
 			{ id: 'play', text: S.paused ? 'Play' : 'Pause' },
-			{ id: 'speedLabel', text: 'Speed', inert: true },
-			...SPEEDS.map((v) => ({ id: `speed:${v}`, text: SPEED_LABEL[v], speed: v, tight: true })),
-			{ id: 'clear', text: 'Clear food', disabled: !S.food },
+			...(touch
+				? [{ id: 'speed', text: `Speed ${SPEED_LABEL[S.speed]}`, circled: SPEED_LABEL[S.speed] }]
+				: [{ id: 'speedLabel', text: 'Speed', inert: true }, ...SPEEDS.map((v) => ({ id: `speed:${v}`, text: SPEED_LABEL[v], speed: v, tight: true }))]),
+			{ id: 'clear', text: 'Clear food', disabled: !S.food, hidden: touch && !S.food },
 			{ id: 'restore', text: 'Redraw all', disabled: !S.erased, hidden: !S.erased },
 			{ id: 'new', text: 'New worm' },
 			{ id: 'labels', text: 'Labels', on: S.labelsOn },
@@ -89,20 +92,30 @@ export class Margins {
 			{ id: 'microscope', text: 'Microscope ↗' },
 		].filter((it) => !it.hidden);
 
-		let width = 0;
-		for (const it of items) width += measure(it.text, size, 2) + (it.tight ? size * 1.1 : gap);
-		let x = L.W - L.margin - width + gap;
+		// As large as fits beside the title.
+		const titleW = Math.max(measure('Elegans', big, 2.4), measure('A theatre for three hundred neurons', big * 0.3, 2.3));
+		const room = L.W - L.margin * 2 - titleW - 24;
+		const widthAt = (size) => items.reduce((sum, it) => sum + measure(it.text, size, 2) + (it.tight ? size * 1.1 : size * 2.2), 0) - size * 2.2;
+		let size = touch ? clamp(L.ruleTop * 0.16, 8.5, 12) : clamp(L.ruleTop * 0.095, 6.5, 10);
+		if (widthAt(size) > room) size = Math.max(6.5, (size * room) / widthAt(size));
+		const gap = size * 2.2;
+		let x = L.W - L.margin - widthAt(size);
 		const fade = smooth(0.85, 1, S.intro);
 		items.forEach((it, k) => {
 			const w = measure(it.text, size, 2);
 			const hover = S.hover === it.id;
 			const alpha = it.disabled ? 0.28 : it.inert ? 0.5 : 0.85;
 			write(ctx, it.text, x, y, size, { tracking: 2, color: ink(GRAPHITE, alpha), progress: fade, seed: 30 + k });
-			if (!it.inert) this.region(it.id, x - 5, y - size - 7, x + w + 5, y + 7, { label: it.text, disabled: it.disabled });
+			if (!it.inert) {
+				// A fingertip gets the whole gap around a word, and the sky below the rule.
+				if (touch) this.region(it.id, x - gap / 2, -L.bleed.t, x + w + gap / 2, L.ruleTop + 16, { label: it.text, disabled: it.disabled });
+				else this.region(it.id, x - 5, y - size - 7, x + w + 5, y + 7, { label: it.text, disabled: it.disabled });
+			}
 			if (hover && !it.disabled && !it.inert) line(ctx, [[x - 2, y + 4], [x + w + 3, y + 3]], { w: 1, alpha: 0.6, passes: 1, seed: 40 + k });
-			if (it.speed === S.speed) {
-				const cx = x + w / 2;
-				line(ctx, ellipse(cx, y - size / 2, w / 2 + size * 0.75, size * 0.95, -110, 260, 26), { w: 1.1, color: RED, alpha: 0.85, passes: 1, seed: 50 });
+			if (it.speed === S.speed || it.circled) {
+				const nw = it.circled ? measure(it.circled, size, 2) : w;
+				const cx = x + w - nw / 2;
+				line(ctx, ellipse(cx, y - size / 2, nw / 2 + size * 0.75, size * 0.95, -110, 260, 26), { w: 1.1, color: RED, alpha: 0.85, passes: 1, seed: 50 });
 			}
 			if (it.id === 'labels' && S.labels > 0) {
 				// Circled when on, the circle drawn and rubbed out with the labels.
@@ -117,8 +130,12 @@ export class Margins {
 
 		// How to use it, as a designer's note under the controls.
 		if (S.labels > 0) {
-			const hint = 'Click the stage to feed it · click the worm to touch it · click a figure to meet a neuron · hold one to make it fire';
-			write(ctx, hint, L.W - L.margin, y + size * 1.9, size * 0.72, { tracking: 1.9, align: 'right', color: ink(GRAPHITE, 0.5), progress: fade * S.labels, seed: 60 });
+			const hint = touch
+				? 'Tap the stage to feed it · the worm to touch it · a figure to meet it · hold one to make it fire'
+				: 'Click the stage to feed it · click the worm to touch it · click a figure to meet a neuron · hold one to make it fire';
+			// Never so wide that it runs into the title.
+			const hs = Math.max(4.5, Math.min(size * 0.72, (size * 0.72 * room) / measure(hint, size * 0.72, 1.9)));
+			write(ctx, hint, L.W - L.margin, y + size * 1.9, hs, { tracking: 1.9, align: 'right', color: ink(GRAPHITE, 0.5), progress: fade * S.labels, seed: 60 });
 		}
 	}
 
@@ -167,12 +184,16 @@ export class Margins {
 
 		if (!S.selected) {
 			if (S.labels <= 0) return;
-			write(ctx, 'Every figure is a neuron. Arms raised: firing above its usual pace. Red light: a motor neuron bending the body.', m, base, s, {
+			// Each line no wider than the room left of the balance box.
+			const fit = (text, size) => Math.max(4.5, Math.min(size, (size * (textRight + 20 - m)) / measure(text, size, 1.9)));
+			const legend = 'Every figure is a neuron. Arms raised: firing above its usual pace. Red light: a motor neuron bending the body.';
+			const rule = 'Ticked along the red rule: the command neurons deciding which way to crawl. Up: forward. Down: backward.';
+			write(ctx, legend, m, base, fit(legend, s), {
 				tracking: 1.9,
 				progress: p(0) * S.labels,
 				seed: 80,
 			});
-			write(ctx, 'Ticked along the red rule: the command neurons deciding which way to crawl. Up: forward. Down: backward.', m, base + s * 2.3, s * 0.82, {
+			write(ctx, rule, m, base + s * 2.3, fit(rule, s * 0.82), {
 				tracking: 1.9,
 				color: ink(GRAPHITE, 0.6),
 				progress: p(0.2) * S.labels,
@@ -195,14 +216,15 @@ export class Margins {
 		const rate = Math.round(S.rate);
 		const rateText = S.silenced ? 'Erased' : rate === 0 ? 'Quiet' : `Firing ${rate} times a second`;
 		const rw = write(ctx, rateText, ax, ay, s * 0.85, { tracking: 2, color: ink(S.silenced ? GRAPHITE : DEEP_RED, 0.85), progress: p(0.3), seed: 93 });
-		ax += rw + s * 2.4;
+		// The boxes keep their places however the words beside them change, so a finger can find them.
+		ax += Math.max(rw, measure('Firing 00 times a second', s * 0.85, 2)) + s * 2.4;
 		for (const [id, text] of [
 			['stimulate', S.holding ? 'Firing…' : 'Hold to stimulate'],
 			['erase', S.silenced ? 'Redraw' : 'Erase'],
 			['deselect', 'Put away'],
 		]) {
 			if (ax > textRight) break;
-			const w = measure(text, s * 0.85, 2);
+			const w = measure({ stimulate: 'Hold to stimulate', erase: 'Redraw' }[id] ?? text, s * 0.85, 2);
 			const off = id === 'stimulate' && S.silenced;
 			write(ctx, text, ax, ay, s * 0.85, { tracking: 2, color: ink(GRAPHITE, off ? 0.25 : 0.85), progress: p(0.4), seed: 94 + ax });
 			const pad = s * 0.6;
@@ -215,8 +237,12 @@ export class Margins {
 					seed: 97 + Math.round(ax),
 				});
 			}
-			if (!off) this.region(id, ax - pad, ay - s - pad, ax + w + pad, ay + pad * 1.4, { label: text });
-			ax += w + s * 2.6;
+			if (!off) {
+				// For a finger, each box reaches its neighbours and runs down to the edge of the screen.
+				if (L.touch) this.region(id, ax - pad - s * 1.1, ay - s - pad - 10, ax + w + pad + s * 1.1, L.H + L.bleed.b, { label: text });
+				else this.region(id, ax - pad, ay - s - pad, ax + w + pad, ay + pad * 1.4, { label: text });
+			}
+			ax += w + s * (L.touch ? 3.4 : 2.6);
 		}
 		this.drawTrace(ctx, S, L.W - m - boxW, base - s * 1.9, boxW, L.H - (base - s * 1.9) - 14);
 	}

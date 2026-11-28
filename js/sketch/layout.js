@@ -2,7 +2,13 @@
 
 import { clamp } from './random.js';
 
-export function computeLayout(W, H) {
+/**
+ * `W` and `H` are the part of the sheet that is safe to draw on. `bleed` is how
+ * far the paper runs past it on each side, under a notch, a Dynamic Island or a
+ * home bar, where the rules and the stage floor carry on but nothing to read or
+ * touch is put. `touch` means fingers rather than a mouse.
+ */
+export function computeLayout(W, H, { bleed = { l: 0, r: 0, t: 0, b: 0 }, touch = false } = {}) {
 	const ruleTop = Math.round(clamp(H * 0.1, 58, 110));
 	const ruleBot = H - Math.round(clamp(H * 0.135, 90, 150));
 	const Hc = ruleBot - ruleTop;
@@ -12,6 +18,8 @@ export function computeLayout(W, H) {
 	return {
 		W,
 		H,
+		bleed,
+		touch,
 		ruleTop,
 		ruleBot,
 		Hc,

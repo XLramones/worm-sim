@@ -39,7 +39,8 @@ function setNotes(L, body) {
 	if (L.H < 500) y = Math.max(30, L.H * 0.08);
 	let delay = 0.15;
 	const out = [];
-	for (const [kind, text] of NOTES) {
+	for (const [kind, said] of NOTES) {
+		const text = L.touch ? said.replace('Click anywhere', 'Tap anywhere') : said;
 		if (kind === 'h') {
 			const first = text === NOTES[0][1];
 			y += body * (first ? 2.4 : 3.6);
@@ -65,7 +66,7 @@ function setNotes(L, body) {
 /** The notes at the largest size that fits the sheet, worked out once per sheet size. */
 let fitted = { key: '', items: [] };
 function placed(L) {
-	const key = `${L.W}x${L.H}`;
+	const key = `${L.W}x${L.H}${L.touch ? ' touch' : ''}`;
 	if (fitted.key === key) return fitted.items;
 	let body = clamp(L.H * 0.0135, 8, 11);
 	let set = setNotes(L, body);
@@ -99,10 +100,11 @@ export function notesSheet(onClose) {
 			ctx.save();
 			ctx.setTransform(base.translate(0, drop));
 			ctx.globalAlpha = 0.93 * a;
-			ctx.drawImage(paperLayer, 0, 0, L.W, L.H);
+			const bleed = L.bleed;
+			ctx.drawImage(paperLayer, -bleed.l, -bleed.t, L.W + bleed.l + bleed.r, L.H + bleed.t + bleed.b);
 			ctx.globalAlpha = a;
 			// The sheet's own edge and a strip of tape.
-			line(ctx, [[-10, L.H - 2], [L.W + 10, L.H - 3]], { w: 1, alpha: 0.25, passes: 1, seed: 600 });
+			line(ctx, [[-10 - bleed.l, L.H + bleed.b - 2], [L.W + bleed.r + 10, L.H + bleed.b - 3]], { w: 1, alpha: 0.25, passes: 1, seed: 600 });
 			ctx.fillStyle = 'rgba(214, 205, 170, 0.55)';
 			ctx.save();
 			ctx.translate(L.W / 2, 6);

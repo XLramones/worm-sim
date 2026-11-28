@@ -28,14 +28,16 @@ export class Stage {
 	layout(L, dpr = 1) {
 		this.L = L;
 		// The floor's hatching is fixed to the sheet, so it is drawn once per size.
+		// It runs out under a notch or home bar to the edge of the screen.
+		const { l, r, t, b } = L.bleed;
 		const sheet = (o) => {
 			const c = document.createElement('canvas');
-			c.width = Math.round(L.W * dpr);
-			c.height = Math.round(L.H * dpr);
+			c.width = Math.round((L.W + l + r) * dpr);
+			c.height = Math.round((L.H + t + b) * dpr);
 			const g = c.getContext('2d');
-			g.setTransform(dpr, 0, 0, dpr, 0, 0);
-			const box = [0, L.horizon - 30, L.W, L.ruleBot + 4];
-			for (const layer of o) hatch(g, (p) => p.rect(-20, L.horizon - 40, L.W + 40, L.H), box, layer);
+			g.setTransform(dpr, 0, 0, dpr, l * dpr, t * dpr);
+			const box = [-l, L.horizon - 30, L.W + r, L.ruleBot + 4];
+			for (const layer of o) hatch(g, (p) => p.rect(-20 - l, L.horizon - 40, L.W + 40 + l + r, L.H), box, layer);
 			return c;
 		};
 		this.dense = sheet([
@@ -111,7 +113,8 @@ export class Stage {
 		// The stage ends at the bottom rule; below it is margin.
 		ctx.save();
 		ctx.beginPath();
-		ctx.rect(-10, this.L.horizon - this.L.Hc * 0.2, this.L.W + 20, this.L.ruleBot - this.L.horizon + this.L.Hc * 0.2);
+		const { l, r } = this.L.bleed;
+		ctx.rect(-10 - l, this.L.horizon - this.L.Hc * 0.2, this.L.W + 20 + l + r, this.L.ruleBot - this.L.horizon + this.L.Hc * 0.2);
 		ctx.clip();
 		this.drawFloor(ctx);
 		this.drawTrail(ctx);
@@ -174,20 +177,21 @@ export class Stage {
 		ctx.save();
 		ctx.clip(path);
 		ctx.save();
+		const { l, r, t, b } = L.bleed;
 		const outside = new Path2D();
-		outside.rect(-20, L.horizon - 40, L.W + 40, L.H);
+		outside.rect(-20 - l, L.horizon - 40, L.W + 40 + l + r, L.H);
 		outside.addPath(pool);
 		ctx.clip(outside, 'evenodd');
-		ctx.drawImage(this.dense, 0, 0, L.W, L.H);
+		ctx.drawImage(this.dense, -l, -t, L.W + l + r, L.H + t + b);
 		ctx.restore();
 		ctx.save();
 		ctx.clip(pool);
-		ctx.drawImage(this.light, 0, 0, L.W, L.H);
+		ctx.drawImage(this.light, -l, -t, L.W + l + r, L.H + t + b);
 		ctx.restore();
 
 		// Grit in the agar, fixed to it, so the floor is seen to move.
 		const tFar = this.T0 * 3.2;
-		const halfFar = ((L.W / 2 + 40) * tFar) / this.f;
+		const halfFar = ((L.W / 2 + 40 + Math.max(L.bleed.l, L.bleed.r)) * tFar) / this.f;
 		const x0 = Math.floor((this.camX - halfFar) / CELL);
 		const x1 = Math.ceil((this.camX + halfFar) / CELL);
 		const y0 = Math.floor((this.camY + this.T0 - tFar) / CELL);

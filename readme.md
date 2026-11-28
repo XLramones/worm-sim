@@ -20,7 +20,9 @@ Elegans is drawn as a set designer's sketch of a theatre whose 300 performers ar
 * **Labels.** The drawing comes unlabeled. *Labels* writes in what each part of the theatre is, how to use it, and what the rule means.
 * **Read the rule.** The bottom red rule is ticked like a seismograph by the command neurons deciding which way to crawl: up for forward, down for backward.
 
-Keys: <kbd>Space</kbd> pauses, <kbd>[</kbd> <kbd>]</kbd> change speed, <kbd>F</kbd> drops food, <kbd>T</kbd> touches the nose, <kbd>←</kbd> <kbd>→</kbd> walk through the neurons, <kbd>S</kbd> stimulates the chosen one while held, <kbd>E</kbd> erases it, <kbd>L</kbd> shows or hides the labels, <kbd>?</kbd> opens the notes. On a phone held upright the sheet lies on its side; turn the phone to stand it up.
+Keys: <kbd>Space</kbd> pauses, <kbd>[</kbd> <kbd>]</kbd> change speed, <kbd>F</kbd> drops food, <kbd>T</kbd> touches the nose, <kbd>←</kbd> <kbd>→</kbd> walk through the neurons, <kbd>S</kbd> stimulates the chosen one while held, <kbd>E</kbd> erases it, <kbd>L</kbd> shows or hides the labels, <kbd>?</kbd> opens the notes.
+
+**On a phone.** Point the camera at [the QR code](media/elegans-qr.jpg), or open the link. Rest a finger on the theatre and a loupe shows which figure is under it: slide to the one you want and lift to meet it, or keep resting until the red arc closes and it fires. The written controls are larger, and nothing sits under the notch or the home bar. Held upright, the sheet lies on its side; turn the phone to stand it up. *Share → Add to Home Screen* keeps it as an app that opens full screen and works offline.
 
 The earlier microscope interface, with brightfield, darkfield and fluorescence views, is still there at [microscope.html](microscope.html).
 

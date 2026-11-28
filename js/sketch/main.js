@@ -4,7 +4,7 @@ import { World, TICK } from '../sim/world.js';
 import { Recorder } from '../ui/trace.js';
 import { computeLayout } from './layout.js';
 import { paper, grain } from './paper.js';
-import { GRAPHITE, RED, DEEP_RED, CYAN, ink, line, lines } from './pencil.js';
+import { GRAPHITE, RED, DEEP_RED, CYAN, PAPER, ink, line, lines, ellipse } from './pencil.js';
 import { write } from './lettering.js';
 import { rng, clamp, smooth, lerp } from './random.js';
 import { Theatre, ZONE, ZONE_NAMES } from './theatre.js';
@@ -57,6 +57,8 @@ const state = {
 
 let L;
 let dpr = 1;
+/** The whole sheet in sheet units, including what runs under a notch or home bar. */
+let full = [0, 0];
 let paperLayer;
 let staticLayer;
 let staticEroded;
@@ -65,13 +67,30 @@ let inkCtx;
 let grainPattern;
 const grainTile = grain();
 
-function surface(w, h) {
+/** A layer the size of the whole sheet, drawn on in the safe area's units. */
+function surface() {
 	const c = document.createElement('canvas');
-	c.width = Math.round(w * dpr);
-	c.height = Math.round(h * dpr);
+	c.width = Math.round(full[0] * dpr);
+	c.height = Math.round(full[1] * dpr);
 	const g = c.getContext('2d');
-	g.setTransform(dpr, 0, 0, dpr, 0, 0);
+	g.setTransform(dpr, 0, 0, dpr, L.bleed.l * dpr, L.bleed.t * dpr);
 	return [c, g];
+}
+
+/** Draw a whole-sheet layer where it belongs. */
+function whole(g, img) {
+	g.drawImage(img, -L.bleed.l, -L.bleed.t, full[0], full[1]);
+}
+
+/** Draw just the piece of a whole-sheet layer inside a box, given in sheet units. */
+function part(g, img, x, y, w, h) {
+	const k = img.width / full[0];
+	const x0 = Math.max(0, (x + L.bleed.l) * k);
+	const y0 = Math.max(0, (y + L.bleed.t) * k);
+	const x1 = Math.min(img.width, (x + w + L.bleed.l) * k);
+	const y1 = Math.min(img.height, (y + h + L.bleed.t) * k);
+	if (x1 <= x0 || y1 <= y0) return;
+	g.drawImage(img, x0, y0, x1 - x0, y1 - y0, x0 / k - L.bleed.l, y0 / k - L.bleed.t, (x1 - x0) / k, (y1 - y0) / k);
 }
 
 /** Break up strokes with the tooth of the paper. */
@@ -86,15 +105,18 @@ function erode(g) {
 
 function drawRules(g, upto = 1) {
 	const r = rng(5);
+	// The rules run edge to edge, under a notch or home bar too.
+	const x0 = -20 - L.bleed.l;
+	const xEnd = L.W + 20 + L.bleed.r;
 	for (const [y, heavy] of [[L.ruleTop, 1], [L.ruleBot, 1.1]]) {
-		const x1 = lerp(-20, L.W + 20, upto);
+		const x1 = lerp(x0, xEnd, upto);
 		for (let k = 0; k < 5; k++) {
 			const dy = (r() - 0.5) * 2.2 * heavy;
-			line(g, [[-20, y + dy], [x1, y + dy + (r() - 0.5) * 1.5]], { w: 1.6 + r() * 1.6, color: k % 2 ? DEEP_RED : RED, alpha: 0.5, passes: 1, wander: 0.6, seed: 200 + k });
+			line(g, [[x0, y + dy], [x1, y + dy + (r() - 0.5) * 1.5]], { w: 1.6 + r() * 1.6, color: k % 2 ? DEEP_RED : RED, alpha: 0.5, passes: 1, wander: 0.6, seed: 200 + k });
 		}
 		// Heavier where the pencil was pressed harder.
-		line(g, [[L.W * 0.78, y], [Math.min(x1, L.W + 20), y + 0.6]], { w: 3.2, color: DEEP_RED, alpha: 0.3, passes: 2, seed: 210 });
-		line(g, [[-20, y - 3.2], [x1, y - 3.6]], { w: 0.7, color: GRAPHITE, alpha: 0.35, passes: 1, seed: 220 });
+		line(g, [[L.W * 0.78, y], [Math.min(x1, xEnd), y + 0.6]], { w: 3.2, color: DEEP_RED, alpha: 0.3, passes: 2, seed: 210 });
+		line(g, [[x0, y - 3.2], [x1, y - 3.6]], { w: 0.7, color: GRAPHITE, alpha: 0.35, passes: 1, seed: 220 });
 	}
 }
 
@@ -110,7 +132,19 @@ function sheetSize() {
 
 /** Screen point to sheet point. */
 function toSheet(x, y) {
-	return turned ? [y, innerWidth - x] : [x, y];
+	const [sx, sy] = turned ? [y, innerWidth - x] : [x, y];
+	return L ? [sx - L.bleed.l, sy - L.bleed.t] : [sx, sy];
+}
+
+const coarse = matchMedia('(pointer: coarse)');
+const safeProbe = document.getElementById('safe');
+
+/** How much of each screen edge a notch, a Dynamic Island or a home bar covers. */
+function insets() {
+	if (!safeProbe) return { top: 0, right: 0, bottom: 0, left: 0 };
+	const cs = getComputedStyle(safeProbe);
+	const px = (v) => parseFloat(v) || 0;
+	return { top: px(cs.paddingTop), right: px(cs.paddingRight), bottom: px(cs.paddingBottom), left: px(cs.paddingLeft) };
 }
 
 function rebuild() {
@@ -118,22 +152,29 @@ function rebuild() {
 	// A hidden or collapsed window has no size to draw at. Wait for one.
 	ready = W >= 2 && H >= 2;
 	if (!ready) return;
-	dpr = Math.min(2, devicePixelRatio || 1);
+	full = [W, H];
+	// The screen's covered edges, turned with the sheet when it lies on its side.
+	const s = insets();
+	const bleed = turned ? { l: s.top, r: s.bottom, t: s.right, b: s.left } : { l: s.left, r: s.right, t: s.top, b: s.bottom };
+	const touch = coarse.matches;
+	// A phone is drawn at its full resolution, which is still fewer pixels than a desktop at 2x.
+	dpr = Math.min(touch ? 3 : 2, devicePixelRatio || 1);
+	const budget = 6.5e6;
+	if (innerWidth * innerHeight * dpr * dpr > budget) dpr = Math.max(1, Math.sqrt(budget / (innerWidth * innerHeight)));
 	canvas.width = Math.round(innerWidth * dpr);
 	canvas.height = Math.round(innerHeight * dpr);
-	base = turned ? new DOMMatrix([0, dpr, -dpr, 0, innerWidth * dpr, 0]) : new DOMMatrix([dpr, 0, 0, dpr, 0, 0]);
-	layer.style.width = `${W}px`;
-	layer.style.height = `${H}px`;
-	layer.style.transform = turned ? `translate(${innerWidth}px, 0) rotate(90deg)` : '';
-	L = computeLayout(W, H);
+	base = (turned ? new DOMMatrix([0, dpr, -dpr, 0, innerWidth * dpr, 0]) : new DOMMatrix([dpr, 0, 0, dpr, 0, 0])).translate(bleed.l, bleed.t);
+	L = computeLayout(W - bleed.l - bleed.r, H - bleed.t - bleed.b, { bleed, touch });
+	layer.style.width = `${L.W}px`;
+	layer.style.height = `${L.H}px`;
+	layer.style.transform = `${turned ? `translate(${innerWidth}px, 0) rotate(90deg) ` : ''}translate(${bleed.l}px, ${bleed.t}px)`;
 	theatre.layout(L);
 	stage.layout(L, dpr);
 	margins.layout(L);
 	paperLayer = paper(W, H, dpr);
-	[staticLayer] = surface(W, H);
-	[inkLayer, inkCtx] = surface(W, H);
-	const sg = staticLayer.getContext('2d');
-	sg.setTransform(dpr, 0, 0, dpr, 0, 0);
+	const [marks, sg] = surface();
+	staticLayer = marks;
+	[inkLayer, inkCtx] = surface();
 	grainPattern = inkCtx.createPattern(grainTile, 'repeat');
 	if (state.intro >= 1) {
 		drawRules(sg);
@@ -146,7 +187,7 @@ function rebuild() {
 }
 
 function bake() {
-	const [c, g] = surface(L.W, L.H);
+	const [c, g] = surface();
 	g.setTransform(1, 0, 0, 1, 0, 0);
 	g.drawImage(staticLayer, 0, 0);
 	erode(g);
@@ -340,6 +381,68 @@ function drawCompass(g) {
 	g.restore();
 }
 
+/**
+ * The loupe: what is under a finger, magnified and held just above it, so one
+ * figure can be picked out of a crowd. A red arc fills while the finger rests;
+ * when it closes, the figure fires.
+ */
+const lens = document.createElement('canvas');
+
+function drawLoupe(g) {
+	if (!pick) return;
+	const grow = smooth(0, 0.14, state.time - pick.t0);
+	const R = clamp(L.Hc * 0.24, 46, 72) * (0.7 + 0.3 * grow);
+	const m = 2.4;
+	const fx = pick.x;
+	const fy = pick.y - FINGER;
+	// Above the finger if there is room, below it if not, and never off the screen.
+	const cx = clamp(fx, R + 6 - L.bleed.l, L.W + L.bleed.r - R - 6);
+	let cy = fy - R - 34;
+	if (cy - R < 4 - L.bleed.t) cy = fy + R + 34;
+
+	// The view through the glass is put together on its own small canvas, then laid in.
+	const size = Math.ceil(R * 2 * dpr);
+	if (lens.width !== size) lens.width = lens.height = size;
+	const lg = lens.getContext('2d');
+	const w = R / m;
+	lg.setTransform(1, 0, 0, 1, 0, 0);
+	lg.globalCompositeOperation = 'source-over';
+	lg.clearRect(0, 0, size, size);
+	lg.setTransform(dpr * m, 0, 0, dpr * m, size / 2 - fx * dpr * m, size / 2 - fy * dpr * m);
+	part(lg, paperLayer, fx - w, fy - w, w * 2, w * 2);
+	lg.globalCompositeOperation = 'multiply';
+	part(lg, staticEroded ?? staticLayer, fx - w, fy - w, w * 2, w * 2);
+	part(lg, inkLayer, fx - w, fy - w, w * 2, w * 2);
+	lg.globalCompositeOperation = 'source-over';
+	drawCompass(lg);
+
+	g.save();
+	g.globalAlpha = grow;
+	g.shadowColor = 'rgba(40, 32, 24, 0.3)';
+	g.shadowBlur = 16;
+	g.shadowOffsetY = 5;
+	g.beginPath();
+	g.arc(cx, cy, R, 0, Math.PI * 2);
+	g.fillStyle = ink(PAPER, 1);
+	g.fill();
+	g.shadowColor = 'transparent';
+	g.clip();
+	g.drawImage(lens, cx - R, cy - R, R * 2, R * 2);
+	g.restore();
+
+	// The glass's rim and a stub of handle toward the finger, in pencil.
+	const a = Math.atan2(fy - cy, fx - cx);
+	line(g, ellipse(cx, cy, R, R, 0, 360, 64), { w: 1.3, alpha: 0.75 * grow, passes: 2, wander: 0.3, seed: 700 });
+	line(g, [[cx + Math.cos(a) * (R + 1), cy + Math.sin(a) * (R + 1)], [cx + Math.cos(a) * (R + 15), cy + Math.sin(a) * (R + 15)]], { w: 2.6, alpha: 0.6 * grow, passes: 2, seed: 701 });
+	if (pick.cand >= 0) {
+		const held = state.holding ? 1 : clamp((state.time - pick.still) / PICK_HOLD, 0, 1);
+		if (held > 0.04) {
+			const k = Math.max(2, Math.ceil(48 * held));
+			line(g, ellipse(cx, cy, R + 4.5, R + 4.5, -90, -90 + 360 * held, k), { w: 1.7, color: RED, alpha: 0.85 * grow, passes: 1, wander: 0.2, seed: 702 });
+		}
+	}
+}
+
 /** How much of the labels is written: they write themselves in, and rub out faster. */
 function labelsAmount() {
 	const t = state.time - state.labelsSince;
@@ -362,7 +465,9 @@ function drawLabels(g) {
 	note('Amphid · 12 sensory', P(470, -130), P(262, -100), 'left', 302);
 	write(g, 'Nerve ring · 68 interneurons', ...P(0, 262), ls, { tracking: 2, align: 'center', color: ink(GRAPHITE, 0.5), progress: fade, seed: 303 });
 	note('Pharynx', P(-470, 60), P(-30, 70), 'right', 304);
-	note('Lips · sensory', P(-470, -250), P(-150, -190), 'right', 305);
+	// On a short sheet the lips' label would sit on the top rule; it drops to just below it.
+	const [lx, ly] = P(-470, -250);
+	note('Lips · sensory', [lx, Math.max(ly, L.ruleTop + ls * 2.6)], P(-150, -190), 'right', 305);
 	note('Head motor', P(470, 0), P(280, 30), 'left', 306);
 	write(g, 'Backward · A-type motor', L.margin, theatre.wingTopLeft - 10, ls, { tracking: 2, color: ink(DEEP_RED, 0.65), progress: fade, seed: 307 });
 	write(g, 'Forward · B-type motor', L.W - L.margin, theatre.wingTopRight - 10, ls, { tracking: 2, align: 'right', color: ink(DEEP_RED, 0.65), progress: fade, seed: 308 });
@@ -387,7 +492,7 @@ function frame(dt) {
 	const g = inkCtx;
 	g.setTransform(1, 0, 0, 1, 0, 0);
 	g.clearRect(0, 0, inkLayer.width, inkLayer.height);
-	g.setTransform(dpr, 0, 0, dpr, 0, 0);
+	g.setTransform(dpr, 0, 0, dpr, L.bleed.l * dpr, L.bleed.t * dpr);
 
 	if (state.intro < 1) {
 		advanceIntro();
@@ -439,12 +544,13 @@ function frame(dt) {
 	// Compose: paper, then pencil multiplied into it, then the cyan ink on top.
 	ctx.setTransform(base);
 	ctx.globalCompositeOperation = 'source-over';
-	ctx.drawImage(paperLayer, 0, 0, L.W, L.H);
+	whole(ctx, paperLayer);
 	ctx.globalCompositeOperation = 'multiply';
-	if (staticEroded) ctx.drawImage(staticEroded, 0, 0, L.W, L.H);
-	ctx.drawImage(inkLayer, 0, 0, L.W, L.H);
+	if (staticEroded) whole(ctx, staticEroded);
+	whole(ctx, inkLayer);
 	ctx.globalCompositeOperation = 'source-over';
 	drawCompass(ctx);
+	drawLoupe(ctx);
 	if (state.notes || notes.amount > 0.001) notes.draw(ctx, L, paperLayer, base, state.time, dt);
 }
 
@@ -481,8 +587,9 @@ function loop(now) {
 		}
 		if (debt > TICK) debt = 0;
 	}
+	settlePick();
 	const [sw, sh] = sheetSize();
-	if (!ready || sw !== L.W || sh !== L.H) {
+	if (!ready || sw !== full[0] || sh !== full[1] || coarse.matches !== L.touch) {
 		if (innerWidth >= 2 && innerHeight >= 2 && !rebuild.timer) rebuild();
 		if (!ready) return;
 	}
@@ -500,6 +607,7 @@ const notes = notesSheet(() => {
 function act(id) {
 	if (id === 'play') togglePause();
 	else if (id.startsWith('speed:')) setSpeed(Number(id.slice(6)));
+	else if (id === 'speed') setSpeed(SPEEDS[(SPEEDS.indexOf(state.speed) + 1) % SPEEDS.length]);
 	else if (id === 'clear') {
 		world.clearFood();
 		announce('Food cleared');
@@ -552,35 +660,113 @@ function pointAt(e) {
 	return toSheet(e.clientX, e.clientY);
 }
 
-function target(x, y) {
+/** A fingertip lands a little below where its owner is looking. */
+const FINGER = 5;
+/** How long a finger rests on a figure before the figure starts to fire. */
+const PICK_HOLD = 0.5;
+
+function pickAt(x, y) {
+	return theatre.hit(x, y - FINGER, 16);
+}
+
+function target(x, y, touch = false) {
 	const region = margins.hit(x, y);
 	if (region) return { kind: 'region', id: region.id };
 	if (state.intro < 0.7) return { kind: 'none' };
-	const fig = theatre.hit(x, y);
-	if (fig >= 0) return { kind: 'figure', i: fig };
-	const s = stage.hitWorm(x, y);
-	if (s >= 0) return { kind: 'worm', s };
+	if (touch) {
+		// A finger is broad: the worm right under it first, then the nearest figure, then the worm nearby.
+		const on = stage.hitWorm(x, y, 3);
+		if (on >= 0) return { kind: 'worm', s: on };
+		const fig = pickAt(x, y);
+		if (fig >= 0) return { kind: 'figure', i: fig };
+		const near = stage.hitWorm(x, y, 16);
+		if (near >= 0) return { kind: 'worm', s: near };
+	} else {
+		const fig = theatre.hit(x, y);
+		if (fig >= 0) return { kind: 'figure', i: fig };
+		const s = stage.hitWorm(x, y);
+		if (s >= 0) return { kind: 'worm', s };
+	}
 	const floor = stage.unproject(x, y);
 	if (floor && y > L.horizon && y < L.ruleBot && Math.hypot(floor.x, floor.y) < 520) return { kind: 'floor', ...floor };
 	return { kind: 'none' };
 }
 
+/** The one pointer being followed. A second finger is ignored until the first lifts. */
+let pointer = null;
 let press = null;
 
+/**
+ * A finger on the theatre picks rather than clicks. A loupe shows what is
+ * under it; sliding moves to the next figure; resting on one makes it fire;
+ * lifting chooses it.
+ */
+let pick = null;
+
+function startPick(x, y, i) {
+	pick = { x, y, ax: x, ay: y, cand: i, t0: state.time, still: state.time, tried: false };
+	state.hoverFigure = i;
+}
+
+function movePick(x, y) {
+	pick.x = x;
+	pick.y = y;
+	// A resting finger drifts a little; firing gives it more room before it stops.
+	if (Math.hypot(x - pick.ax, y - pick.ay) > (state.holding ? 14 : 7)) {
+		pick.ax = x;
+		pick.ay = y;
+		restPick();
+	}
+	const i = pickAt(x, y);
+	if (i !== pick.cand) {
+		pick.cand = i;
+		restPick();
+	}
+	state.hoverFigure = i;
+}
+
+function restPick() {
+	pick.still = state.time;
+	pick.tried = false;
+	endHold();
+}
+
+/** Called every frame: a finger that has rested long enough makes its figure fire. */
+function settlePick() {
+	if (!pick || pick.tried || pick.cand < 0 || state.time - pick.still < PICK_HOLD) return;
+	pick.tried = true;
+	select(pick.cand);
+	startHold();
+}
+
+function endPick(choose) {
+	const p = pick;
+	pick = null;
+	state.hoverFigure = -1;
+	if (state.holding) return endHold();
+	if (choose && p.cand >= 0) select(p.cand);
+}
+
 canvas.addEventListener('pointermove', (e) => {
+	if (pointer !== null && e.pointerId !== pointer) return;
 	const [x, y] = pointAt(e);
+	if (pick) return movePick(x, y);
+	// Fingers don't hover.
+	if (e.pointerType !== 'mouse') return;
 	const t = target(x, y);
 	state.hover = t.kind === 'region' ? t.id : null;
 	state.hoverFigure = t.kind === 'figure' ? t.i : -1;
 	canvas.dataset.over = t.kind;
 });
 
-canvas.addEventListener('pointerleave', () => {
+canvas.addEventListener('pointerleave', (e) => {
+	if (e.pointerType !== 'mouse') return;
 	state.hover = null;
 	state.hoverFigure = -1;
 });
 
 canvas.addEventListener('pointerdown', (e) => {
+	if (pointer !== null) return;
 	if (state.intro < 1) {
 		state.intro = 1;
 		return;
@@ -589,13 +775,16 @@ canvas.addEventListener('pointerdown', (e) => {
 		notes.close();
 		return;
 	}
+	const touch = e.pointerType !== 'mouse';
 	const [x, y] = pointAt(e);
-	const t = target(x, y);
+	const t = target(x, y, touch);
 	try {
 		canvas.setPointerCapture(e.pointerId);
 	} catch {
 		// Synthetic pointers can't be captured. Nothing is lost.
 	}
+	pointer = e.pointerId;
+	if (touch && t.kind === 'figure') return startPick(x, y, t.i);
 	press = { t, at: performance.now(), timer: null };
 	if (t.kind === 'figure') {
 		select(t.i);
@@ -620,6 +809,10 @@ function endHold() {
 }
 
 canvas.addEventListener('pointerup', (e) => {
+	if (e.pointerId !== pointer) return;
+	pointer = null;
+	if (pick) return endPick(true);
+	if (e.pointerType !== 'mouse') state.hover = null;
 	if (!press) return;
 	clearTimeout(press.timer);
 	const { t } = press;
@@ -633,13 +826,25 @@ canvas.addEventListener('pointerup', (e) => {
 		announce(`Touched the ${where}`);
 	} else if (t.kind === 'floor') {
 		if (world.addFood(t.x, t.y)) announce('Food placed');
-	} else if (t.kind === 'none' && !press) select(-1);
+	} else if (t.kind === 'none') select(-1);
 });
-canvas.addEventListener('pointercancel', () => {
+
+canvas.addEventListener('pointercancel', (e) => {
+	if (e.pointerId !== pointer) return;
+	pointer = null;
+	if (pick) endPick(false);
 	if (press) clearTimeout(press.timer);
 	press = null;
 	endHold();
 });
+
+// iOS: a finger held on the sheet must not bring up the magnifier, select the
+// page, open a menu, or zoom. The pointer events above still arrive.
+canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+for (const type of ['contextmenu', 'selectstart', 'gesturestart', 'gesturechange', 'dblclick']) {
+	document.addEventListener(type, (e) => e.preventDefault());
+}
 
 addEventListener('keydown', (e) => {
 	if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -754,3 +959,6 @@ rebuild();
 stage.snapCamera();
 requestAnimationFrame(loop);
 Object.assign(window, { world, theatre, stage, state });
+
+// Added to a home screen, it opens without a connection.
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});
