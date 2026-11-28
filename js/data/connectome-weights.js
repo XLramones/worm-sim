@@ -1,4 +1,4 @@
-var weights = {
+export const weights = {
 	ADAL: {
 		ADAR: 2,
 		ADFL: 1,
